@@ -76,7 +76,22 @@ function OnboardingForm({ search }) {
 
   function update(event) {
     setSaveResult(null);
-    const { name, value } = event.target;
+    const input = event.target;
+    const { name } = input;
+    let value = input.value;
+    if (name === 'peppolId') {
+      const position = input.selectionStart ?? value.length;
+      const digitsBeforeCursor = value.slice(0, position).replace(/\D/g, '').length;
+      const digits = value.replace(/\D/g, '').slice(0, 14);
+      const deleting = event.nativeEvent.inputType?.startsWith('delete');
+      value = digits.length > 4 || (digits.length === 4 && !deleting)
+        ? `${digits.slice(0, 4)}-${digits.slice(4)}`
+        : digits;
+      const cursor = Math.min(value.length, digitsBeforeCursor + (value.includes('-') && (digitsBeforeCursor > 4 || (digitsBeforeCursor === 4 && !deleting)) ? 1 : 0));
+      requestAnimationFrame(() => {
+        if (document.activeElement === input) input.setSelectionRange(cursor, cursor);
+      });
+    }
     setCustomer(previous => {
       const next = { ...previous, [name]: value };
       if (name === 'countryCode') Object.assign(next, { city: '', otherCity: '', stateCode: '' });
@@ -227,7 +242,7 @@ function OnboardingForm({ search }) {
                 {field('licenseAuthority', 'Licence issuing authority', { required: true, placeholder: 'Enter issuing authority' })}
                 {field('trn', 'VAT number (TRN)', { required: true, placeholder: 'Enter your TRN' })}
                 {field('tin', 'TIN', { required: true, placeholder: 'Enter tax identification number' })}
-                {field('peppolId', 'PEPPOL ID', { required: true, className: 'min-[650px]:col-span-2', placeholder: '0989-2876534256', pattern: '\\d{4}-\\d{10}', maxLength: 15, hint: '4 digits, a dash, then 10 digits. For example: 0989-2876534256.' })}
+            {field('peppolId', 'PEPPOL ID', { required: true, className: 'min-[650px]:col-span-2', placeholder: '0989-2876534256', inputMode: 'numeric', pattern: '\\d{4}-\\d{10}', maxLength: 15, hint: 'Enter 14 digits. The dash is added automatically after the first 4 digits.' })}
               </div>
             </section>
             <section id="contact" className="onboarding-card">
