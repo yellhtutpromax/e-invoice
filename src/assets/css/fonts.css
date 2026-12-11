@@ -1,0 +1,19 @@
+@font-face {
+    font-family: 'Montserrat';
+    src: local('Montserrat Regular'), local('Montserrat-Regular'),
+    url('../../assets/fonts/Montserrat-Regular.ttf') format('truetype');
+    font-weight: 400; /* Normal weight */
+    font-style: normal;
+    font-display: swap; /* Optional: improves performance */
+}
+@font-face {
+    font-family: "nbInternational";
+    src: url("../../assets/fonts/NB_International_Regular.ttf");
+}
+/* Bold */
+@font-face {
+    font-family: 'nbInternationalBold';
+    src: url('../../assets/fonts/NB_International_Bold.ttf');
+    font-weight: 600;
+    font-style: normal;
+}

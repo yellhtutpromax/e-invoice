@@ -1,0 +1,23 @@
+.onboarding-page {
+  background: radial-gradient(ellipse at 85% 4%, #e9f1ff 0, transparent 36%), #f7f9fc;
+  font-family: 'nbInternational', Arial, sans-serif;
+  font-size: 16px;
+  line-height: 1.65;
+  -webkit-font-smoothing: antialiased;
+}
+.onboarding-header { z-index: 30; backdrop-filter: blur(12px); }
+.onboarding-card { border: 1px solid #e2e8f0; border-radius: 20px; background: white; padding: 28px; scroll-margin-top: 110px; box-shadow: 0 2px 4px -3px rgb(15 23 42 / 8%); }
+.onboarding-input { display: block; width: 100%; min-height: 52px; border: 1px solid #dce2eb; border-radius: 9px; background: #fff; padding: 13px 16px; color: #1e293b; font: inherit; font-size: 16px; line-height: 1.6; transition: border-color 150ms, box-shadow 150ms; }
+.onboarding-input::placeholder { color: #64748b; }
+.onboarding-input:hover { border-color: #aab8ce; }
+.onboarding-input:focus { outline: none; border-color: #2563eb; box-shadow: 0 0 0 3px #2563eb14; }
+.onboarding-input[readonly] { color: #64748b; background: #f8fafc; }
+.onboarding-input-error { border-color: #ef4444; }
+.onboarding-input:disabled { cursor: not-allowed; background: #f8fafc; }
+textarea.onboarding-input { resize: vertical; min-height: 112px; }
+select.onboarding-input { padding-right: 28px; }
+.onboarding-dialog { width: min(460px, calc(100vw - 32px)); max-height: calc(100dvh - 40px); }
+.onboarding-dialog::backdrop { background: rgb(15 23 42 / 48%); backdrop-filter: blur(4px); }
+.onboarding-page button, .onboarding-page a { -webkit-tap-highlight-color: transparent; }
+@media (max-width: 649px) { .onboarding-card { padding: 22px 18px; border-radius: 16px; } }
+@media (prefers-reduced-motion: reduce) { .onboarding-page *, .onboarding-page *::before, .onboarding-page *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

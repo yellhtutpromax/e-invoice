@@ -1,0 +1,43 @@
+.home-slider-background {
+    position: relative;
+    background-image: url("../images/sliders/classic/arab_workspace.jpeg");
+    background-size: cover;
+    background-position: center;
+    height: 100vh; /* adjust as needed */
+    overflow: hidden;
+}
+
+.home-slider-background::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    /*backdrop-filter: blur(2px); !* amount of blur *!*/
+    /*background-color: rgba(0, 0, 0, 0.4); !* optional dark overlay *!*/
+    /*background-color: rgba(255, 255, 255, 0.18); !* optional dark overlay *!*/
+    z-index: 1;
+}
+
+/* Ensure any child content stays above the blur */
+.home-slider-background > * {
+    position: relative;
+    z-index: 2;
+}
+
+
+/* Animation for brand logos */
+@keyframes popPulse {
+    0%, 100% {
+        transform: scale(1);
+    }
+    50% {
+        transform: scale(1.05);
+    }
+}
+
+.animate-infinitePopPulse {
+    animation: popPulse 3s ease-in-out infinite;
+}
+
