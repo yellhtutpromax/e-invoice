@@ -175,18 +175,17 @@ function OnboardingForm({ search }) {
       <div className="mx-auto flex max-w-[1320px] items-center justify-between gap-5 px-5 py-5 min-[800px]:px-10">
         <a href="/" aria-label="Mesoft home" className="shrink-0"><img src={logo} alt="Mesoft" className="h-9 w-auto object-contain min-[600px]:h-10" /></a>
         <span className="hidden h-7 w-px bg-slate-200 min-[600px]:block" />
-        <span className="hidden flex-1 text-base font-medium text-slate-600 min-[600px]:block">E-invoicing onboarding</span>
-        <span className="flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50/70 px-3.5 py-2 text-[13px] font-medium text-blue-700"><span className="h-1.5 w-1.5 rounded-full bg-blue-500" />Customer portal</span>
+        <span className="hidden flex-1 text-base font-medium text-slate-600 min-[600px]:block">E-invoicing</span>
+        <span className="hidden items-center gap-2 rounded-full border border-blue-100 bg-blue-50/70 px-3.5 py-2 text-[13px] font-medium text-blue-700"><span className="h-1.5 w-1.5 rounded-full bg-blue-500" />Customer portal</span>
       </div>
     </header>
 
     <main className="mx-auto max-w-[1320px] px-5 pb-12 pt-10 min-[800px]:px-10 min-[1100px]:pt-14">
       <div className="mb-10 flex flex-wrap items-end justify-between gap-5">
-        <div><div className="mb-3 flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.18em] text-blue-600"><span className="h-px w-6 bg-blue-500" />A simpler start to e-invoicing</div>
+        <div>
           <h1 className="max-w-[700px] text-[32px] font-semibold leading-[1.2] tracking-[-0.035em] text-slate-900 min-[800px]:text-[42px]">Let’s get your business<br className="hidden min-[600px]:block" /> ready for e-invoicing<span className="text-blue-600">.</span></h1>
-          <p className="mt-4 max-w-[620px] text-base leading-6 text-slate-600">{invited ? 'We’ve filled in your details from your invitation. Review and complete your business profile below.' : 'Tell us a little about your business. Complete your profile and share your supporting documents.'}</p>
         </div>
-        <span role="status" className="mb-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">{loadingInvitation ? 'Reading invitation…' : invited ? 'Invited customer' : invalid ? 'Invalid invitation' : 'New registration'}</span>
+        {/*<span role="status" className="mb-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">{loadingInvitation ? 'Reading invitation…' : invited ? 'Invited customer' : invalid ? 'Invalid invitation' : 'New registration'}</span>*/}
       </div>
 
       {invalid && <div role="alert" className="mb-7 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5"><div className="flex items-start gap-3"><Icon name="info" className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" /><div><p className="text-base font-semibold text-amber-900">We couldn’t read your invitation</p><p className="mt-1 text-base text-amber-800">Please request a valid link from the sender, or start a new registration.</p></div></div><button type="button" onClick={startNew} className="rounded-lg border border-amber-300 bg-white px-4 py-2.5 text-base font-semibold text-amber-900 hover:bg-amber-100">Start a new registration</button></div>}
@@ -245,7 +244,7 @@ function OnboardingForm({ search }) {
               <div className="grid gap-x-6 gap-y-6 min-[650px]:grid-cols-2">
                 <Field name="address" label="Address" required error={errors.address} className="min-[650px]:col-span-2">{props => <textarea {...props} value={customer.address} onChange={update} onBlur={blur} rows={3} maxLength={2000} autoComplete="street-address" placeholder="Building, street, area and PO Box" />}</Field>
                 <Field name="countryCode" label="Country" required error={errors.countryCode}>{props => <div className="relative">{customer.countryCode === 'AE' && <img src={uaeFlag} alt="" className="pointer-events-none absolute left-3.5 top-[17px] h-3.5 w-5 rounded-sm object-cover" />}<select {...props} value={customer.countryCode} onChange={update} autoComplete="country" style={customer.countryCode === 'AE' ? { paddingLeft: '2.7rem' } : undefined}><option value="">Select country</option>{countryOptions.map(([code, label]) => <option key={code} value={code}>{code === 'AE' && customer.countryCode === 'AE' ? '' : `${countryFlag(code)} `}{label}</option>)}</select></div>}</Field>
-                <Field name="city" label="City / Emirate" required error={errors.city}>{props => <select {...props} value={customer.city} onChange={update} disabled={!customer.countryCode} autoComplete="address-level2"><option value="">Select city / emirate</option>{(cityByCountryCode[customer.countryCode] || []).map(city => <option key={city} value={city}>{city}</option>)}</select>}</Field>
+                <Field name="city" label="City / Emirate" required error={errors.city}>{props => <select {...props} value={customer.city} onChange={update} disabled={!customer.countryCode} autoComplete="address-level2"><option value="">Select City</option>{(cityByCountryCode[customer.countryCode] || []).map(city => <option key={city} value={city}>{city}</option>)}</select>}</Field>
                 {customer.city === 'Other' && field('otherCity', 'Your city', { required: true, placeholder: 'Enter city name' })}
                 {customer.city && field('stateCode', 'State code', { readOnly: customer.countryCode === 'AE' || customer.city === 'Other', placeholder: 'Enter state code, if applicable', hint: customer.city === 'Other' ? 'Other locations use the state code OTH.' : customer.countryCode === 'AE' ? 'Filled automatically from your selected emirate.' : 'Enter the state code used for your business, if applicable.', maxLength: 20 })}
               </div>
@@ -261,14 +260,13 @@ function OnboardingForm({ search }) {
                 <Field name="note" label="Note" className="min-[650px]:col-span-2">{props => <textarea {...props} value={customer.note} onChange={update} rows={3} maxLength={4000} placeholder="Anything else you’d like us to know?" />}</Field>
               </div>
             </section>
-            <div className="flex flex-col items-start justify-between gap-5 rounded-2xl border border-slate-200 bg-white p-5 min-[650px]:flex-row min-[650px]:items-center min-[800px]:p-7">
-              <div className="flex items-start gap-2.5"><Icon name="info" className="mt-0.5 h-4 w-4 shrink-0 text-slate-500 hidden" /><p className="max-w-[340px] text-sm leading-6 text-slate-600">Your report will be saved to public/reports. Your browser may ask for folder access.<br /><span className="text-slate-500">Fields marked <span className="text-blue-600">*</span> are required.</span></p></div>
+            <div className="flex flex-col items-end justify-end gap-5 rounded-2xl border border-slate-200 bg-white p-5 min-[650px]:flex-row min-[650px]:items-center min-[800px]:p-7">
               <button type="submit" disabled={locked || busy || checkingFiles || choosingFolder || restoringFolder || !supportsLocalSave()} className="flex w-full shrink-0 items-center justify-center gap-5 rounded-xl bg-blue-600 px-7 py-3.5 text-base font-semibold text-white shadow-[0_4px_12px_0_rgba(37,99,235,0.18)] transition hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-60 min-[650px]:w-auto">{loadingInvitation ? 'Reading invitation…' : busy ? 'Saving…' : checkingFiles ? 'Checking PDF…' : 'Submit registration'}{busy ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <Icon name="arrow" className="h-[18px] w-[18px]" />}</button>
             </div>
           </fieldset>
         </form>
       </div>
-      <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-6 text-[13px] text-slate-500"><span>© {new Date().getFullYear()} Mesoft Business Solutions LLC</span><span>E-invoicing customer onboarding</span></footer>
+      <footer className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200/80 pt-6 text-[13px] text-slate-500"><span>© {new Date().getFullYear()} Mesoft Business Solutions LLC</span><span>E-invoicing</span></footer>
     </main>
     <AlertModal modal={modal} onClose={() => setModal(null)} />
   </div>;
