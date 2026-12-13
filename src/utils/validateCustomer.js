@@ -19,9 +19,13 @@ export function validateCustomer(customer) {
   const required = {
     companyName: 'Company name', tradeLicenseNumber: 'Trade licence number',
     licenseAuthority: 'Licence issuing authority', trn: 'VAT number (TRN)',
-    tin: 'TIN', peppolId: 'PEPPOL ID', address: 'Address', email: 'Email',
-    countryCode: 'Country', city: 'City',
+    tin: 'TIN', peppolId: 'PEPPOL ID',
   };
+  if (!customer.customerId.trim()) errors.customerId = 'An existing customer ID is required.';
+  const limits = { companyName: 255, tradeLicenseNumber: 50, licenseAuthority: 255, trn: 50, tin: 50, address: 255, countryCode: 10, stateCode: 10, contactPersonName: 255, phone1: 20, phone2: 20, email: 255, city: 100, otherCity: 100, einvoicingPhase: 100, havelockAspName: 255, note: 2000 };
+  Object.entries(limits).forEach(([key, max]) => {
+    if (customer[key].trim().length > max) errors[key] = `Use ${max} characters or fewer.`;
+  });
   Object.entries(required).forEach(([key, label]) => {
     if (!customer[key].trim()) errors[key] = `${label} is required.`;
   });

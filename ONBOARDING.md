@@ -1,146 +1,98 @@
-# E-invoicing customer form
+# Customer API integration
 
-Run `npm.cmd start` on Windows (or `npm start`). The form is at `/`.
-SheetJS reads and writes XLSX files; jose verifies JWT signatures and claims.
-No test files were added. Submit makes no HTTP request and needs no submission URL.
+The form loads an existing customer on page load and updates that same record.
+It does not decode or decrypt JWTs, generate Excel files, request directory access,
+or store customer data or PDFs in browser storage or the local frontend folder.
 
-## Invitation links
+The API contract is documented in `backend/README.md`:
 
-Use `/?jwt=<signed-JWT>`. `?token=` and `?=<signed-JWT>` are also accepted.
-An absent token opens a new registration. An empty, malformed, expired, or
-unreadable token opens the “Can't decrypt invitation” modal and disables the
-form. The customer may explicitly start a new registration instead.
+- `GET /api/customers/:CustomerID` returns customer data and existing document metadata.
+- `GET /api/customers/:CustomerID/documents/:field` downloads a protected PDF.
+- `POST /api/customers/update` accepts multipart form fields and optional PDFs.
 
-The JWT payload may contain the customer directly, or under `customer` or
-`data`. The exact Excel column names below are accepted, as are camelCase
-and snake_case aliases in `src/utils/invitation.js`. Send identifiers as
-strings to preserve leading zeros. `exp` and `nbf`, if supplied, are numeric
-JWT timestamps in seconds. Include a valid `Email` for invitation matching.
+The browser calls the same-origin server relay in `server/customerProxy.js`.
+The relay adds the backend Bearer token and allows only lookup, document download, and update of the
+configured temporary customer. Import and export endpoints are unavailable
+through this relay. The backend handles database updates and document storage.
 
-Set `REACT_APP_JWT_SECRET` in `.env.local` to the exact UTF-8 secret used by
-the sender to sign HS256 invitations, then restart the dev server or rebuild.
-The `jose` library verifies the signature and validates `exp` and `nbf` before
-any customer data is prefilled. The accepted algorithm is pinned to HS256,
-matching the sample tokens in the reference workbook. Missing configuration,
-wrong signatures, unsupported algorithms, and invalid claims show the modal.
-Without a token, a new registration still opens without requiring the secret.
+## Run locally
 
-These tokens are signed JWTs: their payloads are decoded after verification,
-not decrypted. Encrypted five-part JWE tokens require their encryption format
-and key setup and currently produce the unreadable-invitation modal.
+1. Start the backend on port 3000 using its own configuration.
+2. Copy `.env.example` to `.env.local` if needed and configure:
 
-`REACT_APP_*` values are embedded in the browser bundle and visible to visitors.
-This requested shared-secret setup is for the local workflow; it does not
-provide a production server-side authentication boundary.
+   ```dotenv
+   CUSTOMER_API_URL=http://localhost:3000
+   CUSTOMER_API_TOKEN=<backend API_TOKEN>
+   PORT=3001
+   ```
 
-The invited email is read-only. Its original value is used for matching the
-local workbook row. Without an invitation, the entered email is used.
-After a verified successful save, all form values, file inputs, errors, and
-invitation identity are cleared. A success modal and banner confirm the save;
-the empty form is ready for another registration. Failed saves retain the form.
+3. Set the temporary customer ID in `src/constants/settings.js`:
 
-## Save to a local folder (no backend)
+   ```js
+   const settings = {
+     domain: process.env.REACT_APP_URL,
+     customerId: '3380',
+     // Other settings…
+   };
+   ```
 
-1. Open the page in desktop Chrome or Edge on HTTPS or localhost.
-2. Complete the form, select the PDFs, and click **Submit registration**.
-3. Allow browser access to your local `public` folder when prompted. On the
-   first connection, the browser requires selecting that folder once.
-4. Close the Excel workbook in desktop Excel before saving changes to it.
+4. Run `npm start` and open `http://localhost:3001/`.
 
-The folder handle is remembered in IndexedDB and restored on future visits.
-Submit reuses it directly; Chrome/Edge may ask to renew its permission.
-When the existing read/write grant is valid, Submit does not call the permission
-request or folder picker. In Chrome's renewal prompt, choose **Allow on every
-visit** when available to keep permission across visits. The browser controls
-this setting; the application cannot select it on the user's behalf. Clearing
-site data, private browsing, or blocked browser storage can require connecting
-the folder again. No files are written just by granting folder access.
-Unsupported browsers display an explanation instead of attempting a download
-or sending a request. Permission granted in chat cannot replace the browser's
-own directory-access grant.
+The page and server relay both read `settings.customerId`. Change this constant
+to use another customer, then restart the frontend server. The server rejects
+other customer IDs. No customer ID environment variables or JWT processing are used.
 
-The application creates missing directories and saves these files relative
-to the selected public folder:
+`CUSTOMER_API_TOKEN` stays in Node; never rename it to `REACT_APP_*` or put it
+in frontend source. Existing local frontend configuration has been migrated
+from the former public token and submission URL settings.
 
-```text
-public/
-  reports/
-    Customers_E_Invoice.xlsx
-    files/
-      trade_licence/<CustomerID-or-email>.pdf
-      vat_certificate/<CustomerID-or-email>.pdf
-```
+For a built app, run `npm run build` followed by `npm run serve`. This serves
+the React build and the same relay on localhost:3001. A static-only host cannot
+run the relay. Before exposing this temporary static-customer portal publicly,
+place it behind authenticated access and replace the static ID with server-side
+customer authorization, as required by the backend instructions.
 
-PDFs are copied from the selected files; their originals are not deleted.
-The existing Customer ID is retained when the submitted ID is empty. Without
-an ID, the lower-case email is used as the PDF basename. Unsafe filename
-characters are percent-encoded instead of removed, to avoid path traversal
-and collisions. Existing PDFs with the same name and document type are
-replaced when a new PDF is selected. Unselected documents are retained.
+## Form behavior
 
-The workbook is created if missing. For an existing workbook, the customer
-row is updated by email (case-insensitive, ignoring surrounding whitespace),
-or a row is appended when the email is new. Other rows and sheets are retained.
-Duplicate matching emails, conflicting Customer IDs, unreadable workbooks,
-and unexpected headers stop the save instead of discarding existing data.
-An existing sheet with the requested columns is reused; new workbooks use
-the sheet name `Customers`. This feature supports a tabular customer workbook;
-round-trip fidelity for advanced Excel objects such as charts is not guaranteed.
+Customer details are prefilled from the API, with loading and retry states.
+The form stays disabled when lookup fails. Customers can edit all displayed business, contact, and location fields,
+including country, city, state code, email, and phone numbers. The customer ID
+remains fixed. The backend updates that customer and sets `is_updated = 1`
+in the same database transaction.
+Unknown cities use the Other field, and the actual city name is submitted.
 
-The master sheet keeps exactly the requested 15 columns for new workbooks.
-Phase, ASP name, note, and relative PDF paths are saved in a second sheet
-named `Customer Details`, matched by email. Identifiers and input values are
-written as literal text to preserve leading zeros and avoid formula execution.
+Submissions contain exactly the 18 allowed text fields, using canonical API
+names (`CustomerID`, `CustomerName`, `TRNNumber`, etc.). Text lengths and
+required fields match the backend contract. Each optional PDF uses the
+`tradeLicense` or `vatCertificate` form field and is limited to 5 MiB. The browser
+sets the multipart Content-Type and boundary. Omitted PDFs retain the existing
+server documents. Existing files appear in each upload box with their filename,
+an Uploaded status, Download, and Clear. A replacement can be selected through
+the same box. Clear schedules deletion when Submit succeeds; Undo cancels it.
+The native file picker remains empty because browsers cannot prefill it.
 
-Workbook bytes are validated in memory before saving. Each file is written,
-closed, and read back before proceeding to the next; the workbook is saved
-last. It is not created as an empty placeholder while PDFs are still being
-written. If a write fails, the service attempts to restore the previous files.
-If restoration fails, it tells the user to inspect the reports folder before
-retrying. Browser Web Locks serialize this app's saves across tabs; detected
-external edits abort the save. This is not a cross-application transaction.
+Documents use the customer ID followed by the lower-case email as their filename, such as
+`3380-customer@example.com.pdf`. The database stores only this filename; storage
+continues to use separate trade_licence and vat_certificate folders. On a
+successful update, legacy ID-based files and files using an old email are renamed.
+A valid email is required when keeping or uploading documents. Clear submits
+`removeTradeLicense=true` or `removeVatCertificate=true`; the corresponding
+filename becomes NULL, and the physical file is deleted after database commit.
+The backend checks stored files before reporting them as available on reload.
 
-Development must be started with `npm start` or `npm run dev`. These commands
-use `scripts/start.js`, which disables public-folder watching while retaining
-React source hot updates. Do not launch `react-scripts start` directly: it
-bypasses this configuration and can reload the page during a report save.
-Static-file full-page reloads are disabled as well; saving does not register a
-browser beforeunload confirmation. Restart an
-already-running server once after this change. Otherwise a generated file can
-reload the page and interrupt the remaining writes. Success is shown only
-after read-back verification. An empty workbook left by an interrupted initial
-save is treated as a new workbook; nonempty unreadable workbooks are retained
-and reported as errors.
+Success requires an explicit committed response for the matching customer.
+The form retains customer details and clears selected file inputs after success.
+Backend validation errors appear on the corresponding fields and uploads.
+Committed cleanup warnings are displayed without retrying the update. Failed
+requests retain entered data; interrupted updates instruct the user to verify
+the record before submitting again.
 
-`src/services/customerSubmission.js` handles folder access and disk writes;
-`src/utils/customerWorkbook.js` handles Excel creation and row updates.
-`REACT_APP_CUSTOMER_SUBMIT_URL` is no longer used and can be removed from
-your environment. No files are uploaded, and different computers do not
-automatically share the same workbook.
+## Validation
 
-## Master columns (ordered)
-
-Customer ID, Customer Name, Address, City, State Code, Country Code,
-Contact Person Name, Phone1, Phone2, Email, TRN Number, TIN Number,
-Trade License Number, License Authority, PEPPOL ID.
-
-Mapping lives in `src/constants/onboarding.js`. Country codes use ISO alpha-2.
-The UAE codes supplied for this project are in `stateCodeByCityName`; Al Ain
-uses AUH. Non-UAE state codes can be entered manually. Other cities use OTH.
-
-## Local dropdown data and validation
-
-`src/constants/locations.js` exports `countryDb`, `cityByCountryCode`, and
-`stateCodeByCityName`. The country list contains 249 countries/territories.
-City lists are curated, including all seven UAE emirates, Al Ain, Gulf cities,
-and common cities elsewhere; they are not an exhaustive world city database.
-Every country ends with Other and an input for the actual city name. Extend
-the local constants as needed. Country flags use Unicode; UAE also uses the
-existing local flag image. No location APIs, CDN assets, or downloads run in
-the customer's browser.
-
-PEPPOL ID uses `/^\d{4}-\d{10}$/`. Each upload accepts one PDF up to 5 MiB
-(5 × 1024 × 1024 bytes), checking extension, MIME type when available, and
-the `%PDF-` header. The user did not mark uploads as required, so they are
-optional. Company, licence, authority, TRN, TIN, PEPPOL, address, country,
-city, and the email used for matching are required.
+- `npm test -- --watchAll=false --runInBand` checks frontend lookup, multipart
+  mapping, validation responses, failure handling, and form behavior.
+- `node --test server/customerProxy.test.js` checks the relay's customer scope,
+  authentication forwarding, and multipart handling using a test backend.
+- `npm run check:api` performs a read-only lookup through the relay against the
+  configured real backend and prints status and customer ID only.
+- `npm run build` checks the production bundle.

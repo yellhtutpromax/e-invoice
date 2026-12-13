@@ -2,6 +2,9 @@
   "name": "mesoft.ae",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "dependencies": {
     "@emailjs/browser": "^4.4.1",
     "@testing-library/dom": "^10.4.0",
@@ -11,7 +14,6 @@
     "gsap": "^3.12.7",
     "i18next": "^22.5.0",
     "i18next-browser-languagedetector": "^7.0.1",
-    "jose": "6.3.1",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-helmet": "^6.1.0",
@@ -20,14 +22,17 @@
     "react-scripts": "5.0.1",
     "react-turnstile": "^1.1.4",
     "web-vitals": "^2.1.4",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+    "express": "4.22.3",
+    "dotenv": "10.0.0"
   },
   "scripts": {
-    "start": "node scripts/start.js",
-    "dev": "node scripts/start.js",
+    "start": "react-scripts start",
+    "dev": "react-scripts start",
     "build": "react-scripts build",
     "test": "react-scripts test",
-    "eject": "react-scripts eject"
+    "eject": "react-scripts eject",
+    "serve": "node server/start.js",
+    "check:api": "node scripts/check-customer-api.js"
   },
   "eslintConfig": {
     "extends": [

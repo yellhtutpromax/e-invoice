@@ -1,3 +1,9 @@
+# Customer portal
+
+The registration form reads and updates customers through the backend API.
+See [ONBOARDING.md](ONBOARDING.md) for setup and the temporary static customer ID.
+Run the backend on port 3000, then `npm start` for the frontend on port 3001.
+
 # Getting Started with Create React App
 
 This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).

@@ -7,16 +7,15 @@ import Icon from '../components/onboarding/Icon';
 import AlertModal from '../components/onboarding/AlertModal';
 import PdfUpload from '../components/onboarding/PdfUpload';
 import { countryOptions, countryFlag, cityByCountryCode, stateCodeByCityName } from '../constants/locations';
-import { readInvitation, invitationStillActive } from '../utils/invitation';
 import { validateCustomer, validatePdf } from '../utils/validateCustomer';
-import { authorizePublicFolder, submitCustomer, supportsLocalSave } from '../services/customerSubmission';
-import { loadPublicFolder } from '../services/publicFolderAccess';
+import { fetchCustomer, submitCustomer } from '../services/customerSubmission';
 import { emptyCustomer } from '../constants/onboarding';
+import settings from '../constants/settings';
 import '../assets/css/onboarding.css';
 
 const sections = [
   { id: 'business', title: 'Business details', subtitle: 'Company & tax information', icon: 'building', fields: ['companyName', 'tradeLicenseNumber', 'licenseAuthority', 'trn', 'tin', 'peppolId'] },
-  { id: 'contact', title: 'Contact information', subtitle: 'How we can reach you', icon: 'user', fields: ['email'] },
+  { id: 'contact', title: 'Contact information', subtitle: 'How we can reach you', icon: 'user', fields: [] },
   { id: 'location', title: 'Business address', subtitle: 'Where your business is based', icon: 'pin', fields: ['address', 'countryCode', 'city'] },
   { id: 'documents', title: 'Supporting documents', subtitle: 'Documents & additional details', icon: 'document', fields: [] },
 ];
@@ -27,52 +26,48 @@ function SectionHeading({ number, title, description }) {
 
 export default function Home() {
   const location = useLocation();
-  return <OnboardingForm key={location.search} search={location.search} />;
+  const customerId = new URLSearchParams(location.search).get('customerId') || settings.customerId;
+  return <OnboardingForm key={customerId} customerId={customerId} />;
 }
 
-function OnboardingForm({ search }) {
-  const [invitation, setInvitation] = useState({ status: 'loading', token: '', matchEmail: '', customer: { ...emptyCustomer } });
+function OnboardingForm({ customerId }) {
+  const [loadStatus, setLoadStatus] = useState('loading');
+  const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [customer, setCustomer] = useState({ ...emptyCustomer });
   const [files, setFiles] = useState({ tradeLicense: null, vatCertificate: null });
+  const [removedFiles, setRemovedFiles] = useState({});
   const [errors, setErrors] = useState({});
   const [fileErrors, setFileErrors] = useState({});
   const [validating, setValidating] = useState({});
   const [busy, setBusy] = useState(false);
   const [uploadResetKey, setUploadResetKey] = useState(0);
-  const [folder, setFolder] = useState(null);
-  const [choosingFolder, setChoosingFolder] = useState(false);
-  const [restoringFolder, setRestoringFolder] = useState(true);
   const [saveResult, setSaveResult] = useState(null);
   const [modal, setModal] = useState(null);
   const form = useRef(null);
   const submitting = useRef(false);
-  const invalid = invitation.status === 'invalid';
-  const loadingInvitation = invitation.status === 'loading';
-  const locked = invalid || loadingInvitation;
-  const invited = invitation.status === 'invited';
+  const loadingCustomer = loadStatus === 'loading';
+  const locked = loadStatus !== 'ready';
   const checkingFiles = Object.values(validating).some(Boolean);
   const currentIssues = validateCustomer(customer);
   const complete = sections.slice(0, 3).filter(section => section.fields.every(field => customer[field].trim() && !currentIssues[field]) && (section.id !== 'location' || !currentIssues.otherCity)).length;
   const progress = Math.round(complete / 3 * 100);
 
   useEffect(() => {
-    let active = true;
-    readInvitation(search).then(result => {
-      if (!active) return;
-      setInvitation(result);
-      setCustomer(result.customer);
-      if (result.status === 'invalid') setModal({ title: "Can't decrypt invitation", message: `${result.error} Please use a valid invitation link, or start a new registration.` });
+    const controller = new AbortController();
+    setLoadStatus('loading');
+    setLoadError('');
+    fetchCustomer(customerId, { signal: controller.signal }).then(result => {
+      if (controller.signal.aborted) return;
+      setCustomer(result);
+      setLoadStatus('ready');
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      setLoadError(error.message);
+      setLoadStatus('error');
     });
-    return () => { active = false; };
-  }, [search]);
-
-  useEffect(() => {
-    let active = true;
-    loadPublicFolder().then(remembered => {
-      if (active) { setFolder(previous => previous || remembered); setRestoringFolder(false); }
-    });
-    return () => { active = false; };
-  }, []);
+    return () => controller.abort();
+  }, [customerId, loadAttempt]);
 
   function update(event) {
     setSaveResult(null);
@@ -118,33 +113,11 @@ function OnboardingForm({ search }) {
     setErrors(previous => ({ ...previous, [name]: message }));
   }
 
-  const field = (name, label, props = {}) => <Field key={name} name={name} label={label} value={customer[name]} onChange={update} onBlur={blur} error={errors[name]} {...props} />;
-
-  function startNew() {
-    const url = new URL(window.location.href);
-    ['jwt', 'token', ''].forEach(key => url.searchParams.delete(key));
-    window.location.replace(url.toString());
-  }
-
-  async function chooseFolder() {
-    if (choosingFolder || busy || locked) return;
-    setChoosingFolder(true);
-    try {
-      setFolder(await authorizePublicFolder(folder));
-    } catch (error) {
-      if (error.name !== 'AbortError') setModal({ title: 'Unable to select folder', message: error.message });
-    } finally {
-      setChoosingFolder(false);
-    }
-  }
+  const field = (name, label, props = {}) => <Field maxLength={['tradeLicenseNumber', 'trn', 'tin'].includes(name) ? 50 : 255} key={name} name={name} label={label} value={customer[name]} onChange={update} onBlur={blur} error={errors[name]} {...props} />;
 
   async function handleSubmit(event) {
     event.preventDefault();
-    if (submitting.current || locked || checkingFiles || choosingFolder || restoringFolder) return;
-    if (invited && !invitationStillActive(invitation.token)) {
-      setModal({ title: 'Your invitation has expired', message: 'Please request a new link from the sender. Your information has not been submitted.' });
-      return;
-    }
+    if (submitting.current || locked || checkingFiles) return;
     const issues = validateCustomer(customer);
     setErrors(issues);
     if (Object.keys(issues).length) {
@@ -154,9 +127,6 @@ function OnboardingForm({ search }) {
     submitting.current = true;
     setBusy(true);
     try {
-      // Ask for browser access directly from this click, before reading files.
-      const publicFolder = await authorizePublicFolder(folder);
-      setFolder(publicFolder);
       const uploadIssues = {};
       for (const [name, file] of Object.entries(files)) {
         const message = await validatePdf(file);
@@ -167,18 +137,20 @@ function OnboardingForm({ search }) {
         setModal({ title: 'Please check your documents', message: 'Remove or replace the highlighted files. Each document must be a single PDF of 5 MB or smaller.' });
         return;
       }
-      const result = await submitCustomer(customer, files, invitation, publicFolder);
+      const result = await submitCustomer(customer, files, removedFiles);
+      setCustomer(previous => ({ ...previous, documents: Object.fromEntries(Object.entries(result.files || {}).map(([name, document]) => [name, document?.name ? document : null])) }));
+      setRemovedFiles({});
       setSaveResult(result);
-      setCustomer({ ...emptyCustomer });
       setFiles({ tradeLicense: null, vatCertificate: null });
       setErrors({});
       setFileErrors({});
       setValidating({});
       setUploadResetKey(previous => previous + 1);
-      setInvitation({ status: 'new', token: '', matchEmail: '', customer: { ...emptyCustomer } });
-      setModal({ kind: 'success', title: 'Registration saved successfully', message: 'Your information and selected PDFs have been saved. The form has been cleared and is ready for a new registration.', button: 'Done' });
+      setModal({ kind: 'success', title: 'Registration updated successfully', message: result.warnings?.length ? `Your update was saved. ${result.warnings.map(warning => typeof warning === 'string' ? warning : warning.message).join(' ')}` : 'Your information and selected PDFs have been sent successfully.', button: 'Done' });
     } catch (error) {
-      if (error.name !== 'AbortError') setModal({ title: 'Unable to save', message: error.message });
+      setErrors(error.fields || {});
+      setFileErrors(previous => ({ ...previous, ...error.files }));
+      setModal({ title: 'Unable to update registration', message: error.message });
     } finally {
       submitting.current = false;
       setBusy(false);
@@ -200,14 +172,14 @@ function OnboardingForm({ search }) {
         <div>
           <h1 className="max-w-[700px] text-[32px] font-semibold leading-[1.2] tracking-[-0.035em] text-slate-900 min-[800px]:text-[42px]">Let’s get your business<br className="hidden min-[600px]:block" /> ready for e-invoicing<span className="text-blue-600">.</span></h1>
         </div>
-        {/*<span role="status" className="mb-1 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">{loadingInvitation ? 'Reading invitation…' : invited ? 'Invited customer' : invalid ? 'Invalid invitation' : 'New registration'}</span>*/}
       </div>
 
-      {invalid && <div role="alert" className="mb-7 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5"><div className="flex items-start gap-3"><Icon name="info" className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" /><div><p className="text-base font-semibold text-amber-900">We couldn’t read your invitation</p><p className="mt-1 text-base text-amber-800">Please request a valid link from the sender, or start a new registration.</p></div></div><button type="button" onClick={startNew} className="rounded-lg border border-amber-300 bg-white px-4 py-2.5 text-base font-semibold text-amber-900 hover:bg-amber-100">Start a new registration</button></div>}
+      {loadingCustomer && <p role="status" className="mb-7 text-base text-slate-600">Loading your registration…</p>}
+      {loadError && <div role="alert" className="mb-7 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-200 bg-amber-50 p-5"><p className="text-base text-amber-900">{loadError}</p><button type="button" onClick={() => setLoadAttempt(attempt => attempt + 1)} className="rounded-lg border border-amber-300 bg-white px-4 py-2.5 text-base font-semibold text-amber-900">Try again</button></div>}
 
       {saveResult && <div role="status" className="mb-7 flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-emerald-800">
         <Icon name="check" className="mt-0.5 h-6 w-6 shrink-0" />
-        <div><p className="text-base font-semibold">Registration saved successfully</p><p className="mt-1 text-base leading-6">Your record was {saveResult.action}. The form has been cleared.</p></div>
+        <div><p className="text-base font-semibold">Registration updated successfully</p><p className="mt-1 text-base leading-6">Your details have been saved.{saveResult.warnings?.length > 0 && ` ${saveResult.warnings.map(warning => typeof warning === 'string' ? warning : warning.message).join(' ')}`}</p></div>
       </div>}
       <div className="grid items-start gap-8 min-[1100px]:grid-cols-[280px_minmax(0,1fr)] min-[1200px]:gap-12">
         <aside className="hidden min-[1100px]:sticky min-[1100px]:top-28 min-[1100px]:block">
@@ -219,21 +191,10 @@ function OnboardingForm({ search }) {
           <div className="mt-5 rounded-2xl bg-[#e9f1fe] p-5"><span className="mb-3 flex h-9 w-9 items-center justify-center rounded-xl bg-white/80 text-blue-600"><Icon name="document" className="h-[18px] w-[18px]" /></span><h3 className="text-base font-semibold text-slate-800">Before you begin</h3><p className="mt-2 text-sm leading-6 text-slate-600">Keep your trade licence and VAT certificate handy. Upload each document as a PDF, up to 5 MB.</p><span className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-blue-700"><Icon name="check" className="h-3.5 w-3.5" />All fields marked * are required</span></div>
         </aside>
 
-        <form ref={form} noValidate onSubmit={handleSubmit} className="min-w-0 space-y-6" aria-label="Customer registration" aria-busy={busy}>
-          <section aria-labelledby="local-save-title" className="rounded-2xl border border-blue-100 bg-white p-5 min-[800px]:p-7">
-            <div className="flex flex-wrap items-center justify-between gap-4">
-              <div className="flex items-start gap-3"><Icon name="document" className="mt-0.5 h-5 w-5 shrink-0 text-blue-600" /><div>
-                <h2 id="local-save-title" className="text-base font-semibold text-slate-800">Save to your computer</h2>
-                <p className="mt-1 max-w-md text-sm leading-6 text-slate-600">Saves directly to your public/reports folder after browser access is allowed. Folder access is remembered for future visits.</p>
-              </div></div>
-              <button type="button" disabled={locked || busy || choosingFolder || restoringFolder || !supportsLocalSave()} onClick={chooseFolder} className="shrink-0 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm font-semibold text-blue-700 transition hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-60">{restoringFolder ? 'Restoring access…' : choosingFolder ? 'Requesting access…' : 'Allow folder access'}</button>
-            </div>
-            {folder && <p role="status" className="mt-4 flex items-center gap-2 text-sm text-emerald-700"><Icon name="check" className="h-4 w-4" />Remembered: {folder.name}/reports/Customers_E_Invoice.xlsx</p>}
-            {!supportsLocalSave() && <p role="alert" className="mt-4 text-sm leading-6 text-amber-700">Use desktop Chrome or Edge on HTTPS or localhost to select and save to a local folder.</p>}
-          </section>
+        <form ref={form} noValidate onSubmit={handleSubmit} className="min-w-0 space-y-6" aria-label="Customer registration" aria-busy={busy || loadingCustomer}>
           {Object.values(errors).some(Boolean) && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-base text-red-700">Please complete the highlighted fields before submitting.</div>}
-          {invited && <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 px-5 py-4 text-[15px] leading-6 text-blue-800"><Icon name="info" className="mt-0.5 h-[18px] w-[18px] shrink-0" /><p>Your details have been prefilled. Please check that everything is up to date.{customer.customerId && <span className="mt-1 block break-all text-sm text-blue-600">Customer ID: {customer.customerId}</span>}</p></div>}
-          <fieldset disabled={locked || busy || choosingFolder} className="min-w-0 space-y-6 disabled:opacity-70">
+          {loadStatus === 'ready' && <div className="flex items-start gap-3 rounded-xl border border-blue-100 bg-blue-50/70 px-5 py-4 text-[15px] leading-6 text-blue-800"><Icon name="info" className="mt-0.5 h-[18px] w-[18px] shrink-0" /><p>Your details have been prefilled. Please check that everything is up to date.{customer.customerId && <span className="mt-1 block break-all text-sm text-blue-600">Customer ID: {customer.customerId}</span>}</p></div>}
+          <fieldset disabled={locked || busy} className="min-w-0 space-y-6 disabled:opacity-70">
             <section id="business" className="onboarding-card">
               <SectionHeading number="01" title="Business details" description="Your registered company and tax information." />
               <div className="grid gap-x-6 gap-y-6 min-[650px]:grid-cols-2">
@@ -242,41 +203,41 @@ function OnboardingForm({ search }) {
                 {field('licenseAuthority', 'Licence issuing authority', { required: true, placeholder: 'Enter issuing authority' })}
                 {field('trn', 'VAT number (TRN)', { required: true, placeholder: 'Enter your TRN' })}
                 {field('tin', 'TIN', { required: true, placeholder: 'Enter tax identification number' })}
-            {field('peppolId', 'PEPPOL ID', { required: true, className: 'min-[650px]:col-span-2', placeholder: '0989-2876534256', inputMode: 'numeric', pattern: '\\d{4}-\\d{10}', maxLength: 15, hint: 'Enter 14 digits. The dash is added automatically after the first 4 digits.' })}
+                {field('peppolId', 'PEPPOL ID', { required: true, className: 'min-[650px]:col-span-2', placeholder: '0989-2876534256', inputMode: 'numeric', pattern: '\\d{4}-\\d{10}', maxLength: 15, hint: 'Enter 14 digits. The dash is added automatically after the first 4 digits.' })}
               </div>
             </section>
             <section id="contact" className="onboarding-card">
-              <SectionHeading number="02" title="Contact information" description="The contact details associated with your business." />
+              <SectionHeading number="02" title="Contact information" description="Review and update your business contact details." />
               <div className="grid gap-x-6 gap-y-6 min-[650px]:grid-cols-2">
                 {field('contactPersonName', 'Contact person name', { autoComplete: 'name', placeholder: 'Full name' })}
-                {field('email', 'Email address', { type: 'email', required: true, readOnly: invited, autoComplete: 'email', placeholder: 'name@company.com', hint: invited ? 'This invitation is linked to this email address.' : 'Use your business email address.' })}
-                {field('phone1', 'Phone number', { type: 'tel', autoComplete: 'tel', maxLength: 40, placeholder: '+971 50 000 0000' })}
-                {field('phone2', 'Alternative phone number', { type: 'tel', maxLength: 40, placeholder: 'Optional' })}
+                {field('email', 'Email address', { type: 'email', autoComplete: 'email', placeholder: 'name@company.com' })}
+                {field('phone1', 'Phone number', { type: 'tel', autoComplete: 'tel', maxLength: 20, placeholder: '+971 50 000 0000' })}
+                {field('phone2', 'Alternative phone number', { type: 'tel', maxLength: 20, placeholder: 'Optional' })}
               </div>
             </section>
             <section id="location" className="onboarding-card">
               <SectionHeading number="03" title="Business address" description="The registered address of your company." />
               <div className="grid gap-x-6 gap-y-6 min-[650px]:grid-cols-2">
-                <Field name="address" label="Address" required error={errors.address} className="min-[650px]:col-span-2">{props => <textarea {...props} value={customer.address} onChange={update} onBlur={blur} rows={3} maxLength={2000} autoComplete="street-address" placeholder="Building, street, area and PO Box" />}</Field>
-                <Field name="countryCode" label="Country" required error={errors.countryCode}>{props => <div className="relative">{customer.countryCode === 'AE' && <img src={uaeFlag} alt="" className="pointer-events-none absolute left-3.5 top-[17px] h-3.5 w-5 rounded-sm object-cover" />}<select {...props} value={customer.countryCode} onChange={update} autoComplete="country" style={customer.countryCode === 'AE' ? { paddingLeft: '2.7rem' } : undefined}><option value="">Select country</option>{countryOptions.map(([code, label]) => <option key={code} value={code}>{code === 'AE' && customer.countryCode === 'AE' ? '' : `${countryFlag(code)} `}{label}</option>)}</select></div>}</Field>
-                <Field name="city" label="City / Emirate" required error={errors.city}>{props => <select {...props} value={customer.city} onChange={update} disabled={!customer.countryCode} autoComplete="address-level2"><option value="">Select City</option>{(cityByCountryCode[customer.countryCode] || []).map(city => <option key={city} value={city}>{city}</option>)}</select>}</Field>
-                {customer.city === 'Other' && field('otherCity', 'Your city', { required: true, placeholder: 'Enter city name' })}
-                {customer.city && field('stateCode', 'State code', { readOnly: customer.countryCode === 'AE' || customer.city === 'Other', placeholder: 'Enter state code, if applicable', hint: customer.city === 'Other' ? 'Other locations use the state code OTH.' : customer.countryCode === 'AE' ? 'Filled automatically from your selected emirate.' : 'Enter the state code used for your business, if applicable.', maxLength: 20 })}
+                <Field name="address" label="Address" error={errors.address} className="min-[650px]:col-span-2">{props => <textarea {...props} value={customer.address} onChange={update} onBlur={blur} rows={3} maxLength={255} autoComplete="street-address" placeholder="Building, street, area and PO Box" />}</Field>
+                <Field name="countryCode" label="Country" error={errors.countryCode}>{props => <div className="relative">{customer.countryCode === 'AE' && <img src={uaeFlag} alt="" className="pointer-events-none absolute left-3.5 top-[17px] h-3.5 w-5 rounded-sm object-cover" />}<select {...props} value={customer.countryCode} onChange={update} autoComplete="country" style={customer.countryCode === 'AE' ? { paddingLeft: '2.7rem' } : undefined}><option value="">Select country</option>{countryOptions.map(([code, label]) => <option key={code} value={code}>{code === 'AE' && customer.countryCode === 'AE' ? '' : `${countryFlag(code)} `}{label}</option>)}</select></div>}</Field>
+                <Field name="city" label="City / Emirate" error={errors.city}>{props => <select {...props} value={customer.city} onChange={update} disabled={!customer.countryCode} autoComplete="address-level2"><option value="">Select City</option>{(cityByCountryCode[customer.countryCode] || []).map(city => <option key={city} value={city}>{city}</option>)}</select>}</Field>
+                {customer.city === 'Other' && field('otherCity', 'Your city', { required: true, maxLength: 100, placeholder: 'Enter city name' })}
+                {field('stateCode', 'State code', { placeholder: 'Enter state code, if applicable', maxLength: 10 })}
               </div>
             </section>
             <section id="documents" className="onboarding-card">
               <SectionHeading number="04" title="Supporting documents" description="Upload clear copies of your business documents, if available." />
-              <div className="grid gap-6 min-[650px]:grid-cols-2">{[['tradeLicense', 'Trade licence'], ['vatCertificate', 'VAT certificate']].map(([name, label]) => <PdfUpload key={`${name}-${uploadResetKey}`} name={name} label={label} file={files[name]} error={fileErrors[name]} disabled={locked || busy} onChange={file => setFiles(previous => ({ ...previous, [name]: file }))} onError={message => setFileErrors(previous => ({ ...previous, [name]: message }))} onValidating={value => setValidating(previous => ({ ...previous, [name]: value }))} />)}</div>
+              <div className="grid gap-6 min-[650px]:grid-cols-2">{[['tradeLicense', 'Trade licence'], ['vatCertificate', 'VAT certificate']].map(([name, label]) => <PdfUpload key={`${name}-${uploadResetKey}`} name={name} label={label} file={files[name]} existingFile={customer.documents?.[name]} removed={removedFiles[name]} onClearStored={() => { setRemovedFiles(previous => ({ ...previous, [name]: true })); setSaveResult(null); }} onUndoClear={() => setRemovedFiles(previous => ({ ...previous, [name]: false }))} error={fileErrors[name]} disabled={locked || busy} onChange={file => { setFiles(previous => ({ ...previous, [name]: file })); if (file) setRemovedFiles(previous => ({ ...previous, [name]: false })); setSaveResult(null); }} onError={message => setFileErrors(previous => ({ ...previous, [name]: message }))} onValidating={value => setValidating(previous => ({ ...previous, [name]: value }))} />)}</div>
               <div className="my-8 h-px bg-slate-100" />
               <h3 className="text-base font-semibold text-slate-800">A few more details <span className="ml-1 text-sm font-normal text-slate-500">(optional)</span></h3>
               <div className="mt-5 grid gap-x-6 gap-y-6 min-[650px]:grid-cols-2">
-                {field('einvoicingPhase', 'E-invoicing phase', { placeholder: 'Enter your e-invoicing phase' })}
+                {field('einvoicingPhase', 'E-invoicing phase', { maxLength: 100, placeholder: 'Enter your e-invoicing phase' })}
                 {field('havelockAspName', 'Havelock ASP name', { placeholder: 'Enter ASP name' })}
-                <Field name="note" label="Note" className="min-[650px]:col-span-2">{props => <textarea {...props} value={customer.note} onChange={update} rows={3} maxLength={4000} placeholder="Anything else you’d like us to know?" />}</Field>
+                <Field name="note" label="Note" className="min-[650px]:col-span-2">{props => <textarea {...props} value={customer.note} onChange={update} rows={3} maxLength={2000} placeholder="Anything else you’d like us to know?" />}</Field>
               </div>
             </section>
             <div className="flex flex-col items-end justify-end gap-5 rounded-2xl border border-slate-200 bg-white p-5 min-[650px]:flex-row min-[650px]:items-center min-[800px]:p-7">
-              <button type="submit" disabled={locked || busy || checkingFiles || choosingFolder || restoringFolder || !supportsLocalSave()} className="flex w-full shrink-0 items-center justify-center gap-5 rounded-xl bg-blue-600 px-7 py-3.5 text-base font-semibold text-white shadow-[0_4px_12px_0_rgba(37,99,235,0.18)] transition hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-60 min-[650px]:w-auto">{loadingInvitation ? 'Reading invitation…' : busy ? 'Saving…' : checkingFiles ? 'Checking PDF…' : 'Submit registration'}{busy ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <Icon name="arrow" className="h-[18px] w-[18px]" />}</button>
+              <button type="submit" disabled={locked || busy || checkingFiles} className="flex w-full shrink-0 items-center justify-center gap-5 rounded-xl bg-blue-600 px-7 py-3.5 text-base font-semibold text-white shadow-[0_4px_12px_0_rgba(37,99,235,0.18)] transition hover:bg-blue-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-600 disabled:cursor-not-allowed disabled:opacity-60 min-[650px]:w-auto">{loadingCustomer ? 'Loading registration…' : busy ? 'Submitting…' : checkingFiles ? 'Checking PDF…' : 'Submit registration'}{busy ? <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" /> : <Icon name="arrow" className="h-[18px] w-[18px]" />}</button>
             </div>
           </fieldset>
         </form>
