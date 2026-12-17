@@ -1,8 +1,10 @@
 import { useRef, useState } from 'react';
 import Icon from './Icon';
 import { validatePdf } from '../../utils/validateCustomer';
+import { customerInvitationHeaders } from '../../utils/jwt';
+import { customerApiUrl } from '../../utils/customerApiUrl';
 
-export default function PdfUpload({ name, label, file, existingFile, removed, onClearStored, onUndoClear, error, onChange, onError, onValidating, disabled }) {
+export default function PdfUpload({ name, label, file, existingFile, removed, onClearStored, onUndoClear, error, onChange, onError, onValidating, disabled, invitationToken }) {
   const input = useRef(null);
   const version = useRef(0);
   const [dragging, setDragging] = useState(false);
@@ -39,7 +41,7 @@ export default function PdfUpload({ name, label, file, existingFile, removed, on
     try {
       let blob = file;
       if (!blob) {
-        const response = await fetch(existingFile.downloadUrl, { cache: 'no-store' });
+        const response = await fetch(customerApiUrl(existingFile.downloadUrl), { cache: 'no-store', headers: customerInvitationHeaders(invitationToken) });
         if (!response.ok || !response.headers.get('content-type')?.includes('application/pdf')) {
           const result = await response.json().catch(() => ({}));
           throw new Error(result.error?.message || 'The document could not be downloaded.');

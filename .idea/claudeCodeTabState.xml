@@ -6,17 +6,17 @@
         <entry key="0">
           <value>
             <TabSessionState>
-              <option name="projectPath" value="$PROJECT_DIR$" />
+              <option name="projectPath" value="E:\e-invoice" />
               <option name="provider" value="codex" />
-              <option name="sessionId" value="01a26a61-a89e-7da1-bf72-c9d470336b43" />
-              <option name="cwd" value="$PROJECT_DIR$" />
+              <option name="sessionId" value="01a27d8d-6c77-7c03-b9b7-4a62c447f0ec" />
+              <option name="cwd" value="E:\e-invoice" />
               <option name="model" value="gpt-6.1-sol" />
               <option name="permissionMode" value="default" />
               <option name="reasoningEffort" value="high" />
               <option name="claudeSupplierId" value="__session_supplier_unavailable__" />
               <option name="codexSupplierId" value="__codex_cli_login__" />
               <option name="ompApprovalMode" value="" />
-              <option name="reviewTargetId" value="7ec24e15-1d99-45d2-8f6c-ba0e8d5acc9d" />
+              <option name="reviewTargetId" value="0111a5e4-13fc-48a9-bdae-c9813f8c28a3" />
             </TabSessionState>
           </value>
         </entry>

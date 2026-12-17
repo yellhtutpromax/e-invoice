@@ -1,50 +1,56 @@
-import { fetchCustomer, submitCustomer } from './customerSubmission';
+import { customerFromInvitation, submitCustomer } from './customerSubmission';
 import { emptyCustomer } from '../constants/onboarding';
 
-const record = {
-  CustomerID: '6950', CustomerName: 'Example LLC', TradeLicenseNumber: 'TL01',
-  LicenseAuthority: 'Dubai Economy', TRNNumber: '00123', TINNumber: '00456',
-  PEPPOLID: '0989-2876534256', CountryCode: 'AE', City: 'Dubai', Email: null,
-};
-const response = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
-beforeEach(() => { global.fetch = jest.fn(); });
-afterEach(() => { delete global.fetch; });
+jest.mock('../utils/jwt', () => ({
+  customerIdFromPayload: payload => payload['Customer ID'],
+  customerInvitationHeaders: () => ({ 'X-Customer-Invitation': 'test-token' }),
+}));
+jest.mock('../utils/validateCustomer', () => ({ validateCustomer: () => ({}), validatePdf: async () => '' }));
 
-test('fetches an encoded ID and maps nullable canonical fields without JWT processing', async () => {
-  fetch.mockResolvedValue(response({ success: true, data: { ...record, CustomerID: 'A/B', City: 'Custom city' } }));
-  const customer = await fetchCustomer('A/B');
-  expect(fetch).toHaveBeenCalledWith('/api/customers/A%2FB', expect.objectContaining({ cache: 'no-store' }));
-  expect(customer).toMatchObject({ customerId: 'A/B', companyName: 'Example LLC', email: '', city: 'Other', otherCity: 'Custom city' });
+const originalFetch = global.fetch;
+afterEach(() => { global.fetch = originalFetch; });
+
+test('corporate certificate metadata is restored from an invitation', () => {
+  const customer = customerFromInvitation({ 'Customer ID': 'TEST-1', data: {
+    CountryCode: 'AE', documents: { corporateCertificate: { name: 'TEST-1.pdf' } },
+  } });
+  expect(customer.documents.corporateCertificate.downloadUrl).toBe('/api/customers/TEST-1/documents/corporateCertificate');
 });
 
-test('posts only supported multipart fields and keeps actual Other city text', async () => {
-  fetch.mockResolvedValue(response({ success: true, transaction: 'committed', customerId: '6950', status: 'updated', warnings: [] }));
-  const customer = { ...emptyCustomer, customerId: '6950', companyName: 'Example LLC', tradeLicenseNumber: 'TL', licenseAuthority: 'Authority', trn: '001', tin: '002', peppolId: '0989-2876534256', city: 'Other', otherCity: 'Custom city', email: 'test@example.com' };
-  await submitCustomer(customer, {});
-  const [path, options] = fetch.mock.calls[0];
-  expect(path).toBe('/api/customers/update');
-  expect(options.method).toBe('POST');
-  expect(options.headers).toBeUndefined();
-  expect(options.body.get('City')).toBe('Custom city');
-  expect(options.body.get('TRNNumber')).toBe('001');
-  expect([...options.body.keys()]).toHaveLength(13);
-  expect(options.body.has('Email')).toBe(false);
-  expect(options.body.has('tradeLicense')).toBe(false);
+test('corporate upload and clear use the backend multipart field names', async () => {
+  const customer = { ...emptyCustomer, customerId: 'TEST-1' };
+  const pdf = new File(['%PDF-test'], 'corporate.pdf', { type: 'application/pdf' });
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({
+    success: true, transaction: 'committed', customerId: 'TEST-1', status: 'updated',
+    files: { corporateCertificate: { name: 'TEST-1.pdf' } },
+  }) }));
+  const result = await submitCustomer(customer, { corporateCertificate: pdf }, {}, { invitationToken: 'test-token' });
+  expect(global.fetch.mock.calls[0][1].body.get('corporateCertificate')).toBe(pdf);
+  expect(result.files.corporateCertificate.name).toBe('TEST-1.pdf');
+  await submitCustomer(customer, {}, { corporateCertificate: true }, { invitationToken: 'test-token' });
+  expect(global.fetch.mock.calls[1][1].body.get('removeCorporateCertificate')).toBe('true');
 });
 
-test('maps backend field and document validation errors', async () => {
-  fetch.mockResolvedValue(response({ success: false, error: { message: 'Check inputs', details: { fields: { PEPPOLID: 'Invalid ID' }, files: { tradeLicense: 'Invalid PDF' } } } }, 422));
-  await expect(fetchCustomer('6950')).rejects.toMatchObject({ message: 'Check inputs', fields: { peppolId: 'Invalid ID' }, files: { tradeLicense: 'Invalid PDF' } });
-});
-
-test('does not accept a missing or mismatched customer', async () => {
-  fetch.mockResolvedValue(response({ success: true, data: { ...record, CustomerID: 'another' } }));
-  await expect(fetchCustomer('6950')).rejects.toThrow('invalid customer record');
-});
-
-test('reports unavailable service and unreadable responses', async () => {
-  fetch.mockRejectedValueOnce(new Error('offline'));
-  await expect(fetchCustomer('6950')).rejects.toThrow('Unable to reach');
-  fetch.mockResolvedValueOnce({ ok: true, json: async () => { throw new Error('HTML'); } });
-  await expect(fetchCustomer('6950')).rejects.toThrow('unreadable response');
+test('CityOther and StateOther round trip through invitation and multipart payload only for Other', async () => {
+  const customer = customerFromInvitation({ 'Customer ID': 'TEST-1', data: {
+    CountryCode: 'IN', City: 'Other', StateCode: 'OTH', CityOther: 'Custom City', StateOther: 'Custom State',
+  } });
+  expect(customer.city).toBe('Other');
+  expect(customer.otherCity).toBe('Custom City');
+  expect(customer.otherState).toBe('Custom State');
+  const topLevel = customerFromInvitation({ 'Customer ID': 'TEST-1', CityOther: 'Top City', StateOther: 'Top State',
+    data: { CountryCode: 'IN', City: 'Other', StateCode: 'OTH' } });
+  expect(topLevel.otherCity).toBe('Top City');
+  expect(topLevel.otherState).toBe('Top State');
+  global.fetch = jest.fn(async () => ({ ok: true, json: async () => ({
+    success: true, transaction: 'committed', customerId: 'TEST-1', status: 'updated', files: {},
+  }) }));
+  await submitCustomer(customer, {}, {}, { invitationToken: 'test-token' });
+  const body = global.fetch.mock.calls[0][1].body;
+  expect(body.get('CityOther')).toBe('Custom City');
+  expect(body.get('StateOther')).toBe('Custom State');
+  await submitCustomer({ ...customer, city: 'Dubai', stateCode: 'DXB' }, {}, {}, { invitationToken: 'test-token' });
+  const known = global.fetch.mock.calls[1][1].body;
+  expect(known.get('CityOther')).toBe('');
+  expect(known.get('StateOther')).toBe('');
 });

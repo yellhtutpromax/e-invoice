@@ -1,0 +1,45 @@
+Backend update: Corporate Certificate upload and public PDF downloads
+
+Other city/state inputs:
+Before deploying, run database/add-other-location-fields.sql once to add
+CityOther and StateOther (skip each column if already present).
+City=Other and StateCode=OTH show independent required free-text fields.
+The encrypted review payload includes the entered values as CityOther and
+StateOther, at the top level and inside data, only for Other selections.
+Deploy frontend-build.zip and backend-update.zip, then restart the backend.
+
+IMPORTANT: Before deploying this version, run database/add-corporate-certificate.sql
+once on the existing Customers database, unless CorporateCertificateFilePath is
+already present. Retain your .env, database settings, and stored documents.
+Deploy the refreshed frontend-build.zip as well to show the new upload control.
+
+1. Extract backend-pdf-download-fix.zip into the backend application folder
+   served through https://monacustomer.application.ae:125.
+   Keep your existing .env, document storage, and database settings.
+2. From that folder run: npm ci --omit=dev
+3. Use the included ecosystem.config.cjs: it starts ./src/server.js with
+   cwd set to the folder containing the configuration file. The previous
+   configuration started a different root-level server.js.
+4. For the EInvoicePM2 Windows service described in this project's PowerShell.txt,
+   run in an Administrator PowerShell window on the IIS server:
+   Restart-Service -Name EInvoicePM2
+   If you run PM2 directly instead, from the backend folder use:
+   pm2 startOrReload ecosystem.config.cjs --update-env
+   pm2 save
+5. Open https://monacustomer.application.ae:125/health
+   It must include: "documentDownloads":"public-v1"
+   If it does not, IIS port 125 still routes to an old or different backend.
+
+All three PDF buttons use direct public URLs:
+https://monacustomer.application.ae:125/api/customers/2786/documents/tradeLicense
+https://monacustomer.application.ae:125/api/customers/2786/documents/vatCertificate
+https://monacustomer.application.ae:125/api/customers/2786/documents/corporateCertificate
+
+No Bearer header or token is required. Anyone with the URL can download the PDF.
+Old email links with ?t= still work; the token is ignored for PDF downloads.
+PDF_DOWNLOAD_BASE_URL in backend .env controls the PDF link prefix.
+PORTAL_URL_ADDRESS controls the admin review button as before.
+The Corporate Certificate field is one optional PDF up to 5 MB, matching the
+existing uploads. It is stored in files/corporate_certificate/<CustomerID>.pdf
+and the database CorporateCertificateFilePath column. The admin email adds its
+download card when the file exists.
